@@ -5,7 +5,8 @@ import LiteEchoShared
 
 /// A temp support dir with a fake `bin/liteecho` shell script standing in for the engine.
 /// Behaviour depends on the audio file name: "fail" → error event, "stderr" → stderr only,
-/// "slow" → progress then waits (pid written to `slow.pid`), anything else succeeds.
+/// "slow" → progress then waits (pid written to `slow.pid`), "stuck" → stays in the convert stage,
+/// anything else succeeds.
 @MainActor
 struct Fixture {
     let root: URL
@@ -81,6 +82,9 @@ struct Fixture {
       echo "first line" >&2
       echo "Last stderr line" >&2
       exit 1;;
+    *stuck*)
+      echo $$ > "$dir/slow.pid"
+      exec sleep 30;;
     *slow*)
       echo $$ > "$dir/slow.pid"
       echo '{"type":"stage","stage":"transcribe","completed":10,"total":100,"unit":"s"}'

@@ -164,7 +164,7 @@ public final class AppModel {
 
 /// Tabs of the Settings window.
 public enum SettingsTab: String, Hashable, Sendable {
-    case general, models, voiceMemos, advanced
+    case general, recording, models, voiceMemos, advanced
 }
 
 /// Result of checking a folder a user picked for one model.

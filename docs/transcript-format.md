@@ -31,6 +31,10 @@ One self-contained file, `<stem>.html`, meant to be read in a browser.
 <meta name="liteecho:created" content="{ISO-8601 UTC}" />
 ```
 
+**Renaming a recording:** when the app renames a recording it made, it moves the transcript to
+`<new stem>.html` and rewrites, in place, the `liteecho:audio` path, the `<title>` and `<h1>` when they
+were the old file name, and the file name at the start of `<p class="info">`. Nothing else changes.
+
 **Body:**
 
 ```

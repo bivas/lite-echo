@@ -78,6 +78,50 @@ public final class AppSettings {
         didSet { defaults.set(voiceMemoOutputFolder?.path, forKey: Keys.voiceMemoFolder) }
     }
 
+    // MARK: Recording
+
+    public var recordingSource: RecordingSource {
+        didSet { defaults.set(recordingSource.rawValue, forKey: Keys.recordingSource) }
+    }
+    /// nil = the system's default input.
+    public var recordingMicrophoneUID: String? {
+        didSet { defaults.set(recordingMicrophoneUID, forKey: Keys.recordingMicrophone) }
+    }
+    /// nil = every app's sound; else only this app's.
+    public var recordingAppBundleID: String? {
+        didSet { defaults.set(recordingAppBundleID, forKey: Keys.recordingApp) }
+    }
+    /// The chosen app's name, kept for when it isn't running.
+    public var recordingAppName: String? {
+        didSet { defaults.set(recordingAppName, forKey: Keys.recordingAppName) }
+    }
+    /// nil = `~/Documents/LiteEcho Recordings`.
+    public var recordingFolder: URL? {
+        didSet { defaults.set(recordingFolder?.path, forKey: Keys.recordingFolder) }
+    }
+    public var recordingNameStyle: RecordingNameStyle {
+        didSet { defaults.set(recordingNameStyle.rawValue, forKey: Keys.recordingNameStyle) }
+    }
+    public var recordingFormat: RecordingFormat {
+        didSet { defaults.set(recordingFormat.rawValue, forKey: Keys.recordingFormat) }
+    }
+    public var afterRecording: AfterRecording {
+        didSet { defaults.set(afterRecording.rawValue, forKey: Keys.afterRecording) }
+    }
+    /// No shortcut until the user sets one.
+    public var recordingShortcut: RecordingShortcut? {
+        didSet { defaults.set(recordingShortcut.flatMap { try? JSONEncoder().encode($0) }, forKey: Keys.recordingShortcut) }
+    }
+    public var showRecordingTimeInMenuBar: Bool {
+        didSet { defaults.set(showRecordingTimeInMenuBar, forKey: Keys.recordingMenuBarTime) }
+    }
+    public var keepAwakeWhileRecording: Bool {
+        didSet { defaults.set(keepAwakeWhileRecording, forKey: Keys.recordingKeepAwake) }
+    }
+
+    /// Where the next recording is saved.
+    public var resolvedRecordingFolder: URL { recordingFolder ?? RecordingNaming.defaultFolder }
+
     public var autoImportPolicy: AutoImportPolicy {
         AutoImportPolicy(enabled: autoImportVoiceMemos, since: autoImportSince, folderID: autoImportFolderID,
                          minimumLength: autoImportMinimumLength)
@@ -123,6 +167,18 @@ public final class AppSettings {
         autoImportFolderID = defaults.string(forKey: Keys.autoImportFolder)
         autoImportMinimumLength = VoiceMemoMinimumLength(rawValue: defaults.integer(forKey: Keys.autoImportMinimum)) ?? .any
         voiceMemoOutputFolder = defaults.string(forKey: Keys.voiceMemoFolder).map { URL(fileURLWithPath: $0, isDirectory: true) }
+        recordingSource = RecordingSource(rawValue: defaults.string(forKey: Keys.recordingSource) ?? "") ?? .microphone
+        recordingMicrophoneUID = defaults.string(forKey: Keys.recordingMicrophone)
+        recordingAppBundleID = defaults.string(forKey: Keys.recordingApp)
+        recordingAppName = defaults.string(forKey: Keys.recordingAppName)
+        recordingFolder = defaults.string(forKey: Keys.recordingFolder).map { URL(fileURLWithPath: $0, isDirectory: true) }
+        recordingNameStyle = RecordingNameStyle(rawValue: defaults.string(forKey: Keys.recordingNameStyle) ?? "") ?? .titled
+        recordingFormat = RecordingFormat(rawValue: defaults.string(forKey: Keys.recordingFormat) ?? "") ?? .m4a
+        afterRecording = AfterRecording(rawValue: defaults.string(forKey: Keys.afterRecording) ?? "") ?? .transcribe
+        recordingShortcut = defaults.data(forKey: Keys.recordingShortcut)
+            .flatMap { try? JSONDecoder().decode(RecordingShortcut.self, from: $0) }
+        showRecordingTimeInMenuBar = defaults.object(forKey: Keys.recordingMenuBarTime) as? Bool ?? true
+        keepAwakeWhileRecording = defaults.object(forKey: Keys.recordingKeepAwake) as? Bool ?? true
     }
 
     /// The custom folder of a model kind ("whisper" or "pyannote"); nil = LiteEcho's folder.
@@ -190,5 +246,16 @@ public final class AppSettings {
         static let autoImportFolder = "autoImportVoiceMemosFolder"
         static let autoImportMinimum = "autoImportVoiceMemosMinimum"
         static let voiceMemoFolder = "voiceMemoOutputFolder"
+        static let recordingSource = "recordingSource"
+        static let recordingMicrophone = "recordingMicrophoneUID"
+        static let recordingApp = "recordingAppBundleID"
+        static let recordingAppName = "recordingAppName"
+        static let recordingFolder = "recordingFolder"
+        static let recordingNameStyle = "recordingNameStyle"
+        static let recordingFormat = "recordingFormat"
+        static let afterRecording = "afterRecording"
+        static let recordingShortcut = "recordingShortcut"
+        static let recordingMenuBarTime = "recordingShowTimeInMenuBar"
+        static let recordingKeepAwake = "recordingKeepAwake"
     }
 }

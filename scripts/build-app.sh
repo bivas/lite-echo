@@ -103,6 +103,7 @@ cat > "$CONTENTS/Info.plist" <<PLIST
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
     <key>NSHighResolutionCapable</key><true/>
+    <key>NSMicrophoneUsageDescription</key><string>$APP_NAME records from the microphone when you start a recording. Audio stays on this Mac.</string>
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>
@@ -119,11 +120,23 @@ PLIST
 
 if [[ -n "${MACOS_SIGN_IDENTITY:-}" ]]; then
     echo "==> Developer ID signing ($MACOS_SIGN_IDENTITY, hardened runtime)"
-    # Inside-out: the bundled uv first, then the app. No entitlements are needed: the app
-    # only spawns child processes (uv, Python), which are not bound by the app's runtime.
+    # Inside-out: the bundled uv first, then the app. Child processes (uv, Python) are not bound
+    # by the app's runtime; the app itself needs the audio-input entitlement to record, which the
+    # hardened runtime otherwise blocks.
+    ENTITLEMENTS="$(mktemp -t liteecho-entitlements).plist"
+    cat > "$ENTITLEMENTS" <<ENT
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.device.audio-input</key><true/>
+</dict>
+</plist>
+ENT
     SIGN=(codesign --force --sign "$MACOS_SIGN_IDENTITY" --options runtime --timestamp)
     "${SIGN[@]}" "$ENGINE/uv"
-    "${SIGN[@]}" "$APP"
+    "${SIGN[@]}" --entitlements "$ENTITLEMENTS" "$APP"
+    rm -f "$ENTITLEMENTS"
 else
     echo "==> Ad-hoc signing"
     codesign --force --sign - "$ENGINE/uv"

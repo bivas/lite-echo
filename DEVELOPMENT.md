@@ -46,6 +46,12 @@ and `make-dmg.sh` use that.
 - With `MACOS_SIGN_IDENTITY` set, it signs with that identity and the hardened runtime; otherwise it
   signs ad-hoc.
 
+**Recording permissions:** the app's `Info.plist` carries `NSMicrophoneUsageDescription`, and a
+Developer ID build is signed with the `com.apple.security.device.audio-input` entitlement, which the
+hardened runtime needs for the microphone. Computer audio comes from ScreenCaptureKit and needs the
+user's Screen & System Audio Recording approval; there is no entitlement for it. Ad-hoc dev builds
+get a new code signature on every build, so macOS may ask for these permissions again.
+
 Without Xcode, SwiftUI's `@State` and `@Entry` macros don't compile. Use `@StateVar`
 (`LiteEchoShared/Compat.swift`) and classic `EnvironmentKey`s.
 
@@ -64,6 +70,9 @@ Without Xcode, SwiftUI's `@State` and `@Entry` macros don't compile. Use `@State
   scripts/screenshots.sh                  # all screens
   scripts/screenshots.sh menubar-panel    # just one
   ```
+
+  The recording screens (`recording-*`, `recordings-queue`, `menubar-recording`,
+  `preferences-recording`) show a recording in progress and sample device names; nothing is captured.
 
 ## Tests
 

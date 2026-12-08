@@ -12,6 +12,7 @@ struct LiteEchoApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateVar private var model: AppModel
     @StateVar private var queue: QueueStore
+    @StateVar private var recorder: RecordingController
 
     init() {
         let flavor = AppFlavor.current
@@ -26,6 +27,7 @@ struct LiteEchoApp: App {
         let queue = QueueStore(model: model)
         _model = StateVar(initialValue: model)
         _queue = StateVar(initialValue: queue)
+        _recorder = StateVar(initialValue: RecordingController(store: queue))
         AppDelegate.queue = queue
         // Checks Voice Memos for new recordings when the user turned auto-import on.
         queue.startVoiceMemoAutoImport()
@@ -33,14 +35,17 @@ struct LiteEchoApp: App {
 
     var body: some Scene {
         Window(AppFlavor.current.displayName, id: WindowID.main) {
-            RootView(queue: queue)
+            RootView(queue: queue, recorder: recorder)
                 .environment(model)
                 .environment(model.settings)
                 .frame(minWidth: 820, minHeight: 560)
                 .themed(model.settings)
         }
         .defaultSize(width: 1180, height: 760)
-        .commands { VoiceMemoCommands(model: model) }
+        .commands {
+            VoiceMemoCommands(model: model)
+            RecordingCommands(model: model, recorder: recorder)
+        }
 
         Settings {
             SettingsView()
@@ -53,12 +58,12 @@ struct LiteEchoApp: App {
         // Ignore same-value writes: MenuBarExtra writes this binding back on every update, which
         // otherwise loops forever through the observed setting (seen in the CI-built release).
         MenuBarExtra(isInserted: Bindable(model.settings).showMenuBarItem.ignoringRepeatedValues()) {
-            MenuBarContent(store: queue)
+            MenuBarContent(store: queue, recorder: recorder)
                 .environment(model)
                 .environment(model.settings)
                 .themed(model.settings)
         } label: {
-            MenuBarLabel(store: queue)
+            MenuBarLabel(store: queue, recorder: recorder)
         }
         .menuBarExtraStyle(.window)
     }
@@ -82,6 +87,23 @@ struct VoiceMemoCommands: Commands {
     }
 }
 
+/// File › Start Recording / Stop Recording. No key equivalent: the user sets a shortcut in Settings.
+struct RecordingCommands: Commands {
+    let model: AppModel
+    let recorder: RecordingController
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Commands {
+        CommandGroup(after: .newItem) {
+            Button(recorder.isActive ? "Stop Recording" : "Start Recording") {
+                if !recorder.isActive { openWindow(id: WindowID.main) }
+                recorder.toggle()
+            }
+            .disabled(model.needsSetup || recorder.phase == .starting || recorder.phase == .saving)
+        }
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Set once at launch; receives files opened from Finder ("Open With", Dock drops).
     @MainActor static weak var queue: QueueStore?
@@ -97,6 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 /// Shows first-run setup until the engine and both models are ready, then the queue.
 struct RootView: View {
     let queue: QueueStore
+    let recorder: RecordingController
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -106,7 +129,7 @@ struct RootView: View {
             } else {
                 // The queue only starts once the engine matches this app's bundled engine files.
                 EngineUpdateGate {
-                    QueueRootView(store: queue)
+                    QueueRootView(store: queue, recorder: recorder)
                         .task {
                             // Resume jobs restored from the last session once the engine is ready.
                             queue.start()

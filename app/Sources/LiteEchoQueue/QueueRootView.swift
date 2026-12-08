@@ -7,14 +7,16 @@ import UniformTypeIdentifiers
 /// The main window: options sidebar, drop zone, queue and status bar.
 public struct QueueRootView: View {
     private let store: QueueStore
+    private let recorder: RecordingController?
     @StateVar private var isTargeted = false
     @StateVar private var isHovering = false
     @StateVar private var pendingConfirmation: PendingConfirmation?
     @Environment(\.theme) private var theme
     @Environment(\.openSettings) private var openSettings
 
-    public init(store: QueueStore) {
+    public init(store: QueueStore, recorder: RecordingController? = nil) {
         self.store = store
+        self.recorder = recorder
     }
 
     public var body: some View {
@@ -25,7 +27,13 @@ public struct QueueRootView: View {
                 theme.separator.frame(width: 1)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
-                        dropZone
+                        if let recorder, recorder.isActive {
+                            RecordingCard(recorder: recorder)
+                                // Files dropped while recording still join the queue.
+                                .onDrop(of: [.fileURL], isTargeted: nil) { handleDrop($0) }
+                        } else {
+                            dropZone
+                        }
                         queueHeader
                         queueList
                     }
@@ -39,6 +47,7 @@ public struct QueueRootView: View {
         }
         .toolbar {
             ToolbarItemGroup {
+                if let recorder { RecordToolbarButton(recorder: recorder) }
                 Button { addFilesWithPanel() } label: { Label("Add Files…", systemImage: "plus") }
                     .keyboardShortcut("o", modifiers: .command)
                     .help("Add audio or video files")
@@ -54,6 +63,12 @@ public struct QueueRootView: View {
         }
         .onChange(of: store.model.modelsReady) { _, ready in
             if ready { store.modelsMayBeReady() }
+        }
+        .alert("Recording", isPresented: Binding(get: { recorder?.errorMessage != nil },
+                                                 set: { if !$0 { recorder?.errorMessage = nil } })) {
+            Button("OK", role: .cancel) { recorder?.errorMessage = nil }
+        } message: {
+            Text(recorder?.errorMessage ?? "")
         }
         .sheet(isPresented: Bindable(store.model).showVoiceMemoImport) {
             VoiceMemoFlowSheet(store: store).themed(store.model.settings)
@@ -169,7 +184,10 @@ public struct QueueRootView: View {
     // MARK: Status bar
 
     private var statusText: String {
-        QueueFormat.statusBar(jobs: store.jobs, isPaused: store.isPaused, languages: store.model.languages)
+        let queue = QueueFormat.statusBar(jobs: store.jobs, isPaused: store.isPaused, languages: store.model.languages)
+        guard let recorder, recorder.isActive else { return queue }
+        let state = recorder.phase == .paused ? "Recording paused" : "Recording"
+        return "\(state) · \(recorder.elapsedText) · \(recorder.sourceSummary) · \(queue)"
     }
 
     private var statusBar: some View {

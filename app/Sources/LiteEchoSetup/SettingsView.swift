@@ -15,6 +15,9 @@ public struct SettingsView: View {
             GeneralSettingsTab()
                 .tabItem { Label("General", systemImage: "gearshape") }
                 .tag(SettingsTab.general)
+            RecordingSettingsTab()
+                .tabItem { Label("Recording", systemImage: "record.circle") }
+                .tag(SettingsTab.recording)
             ModelsSettingsTab()
                 .tabItem { Label("Models", systemImage: "cube") }
                 .tag(SettingsTab.models)
@@ -25,7 +28,7 @@ public struct SettingsView: View {
                 .tabItem { Label("Advanced", systemImage: "slider.horizontal.3") }
                 .tag(SettingsTab.advanced)
         }
-        .frame(width: 580, height: 460)
+        .frame(width: 600, height: 520)
     }
 }
 
