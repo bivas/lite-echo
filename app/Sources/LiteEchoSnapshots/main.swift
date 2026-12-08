@@ -313,9 +313,14 @@ func preferences(tab: SettingsTab, size: NSSize,
 @MainActor
 func recordingInProgress(_ sample: Sample) -> RecordingController {
     let recorder = RecordingController(store: sample.queue)
-    let levels: [Float] = (0..<RecordingController.levelHistory).map { i in
+    // Typed steps: as one expression this sample curve times out the type checker on CI.
+    var levels: [Float] = []
+    for i in 0..<RecordingController.levelHistory {
         let x = Double(i)
-        return Float(max(0.05, min(1, 0.45 + 0.35 * sin(x / 3.1) * cos(x / 7.3) + 0.15 * sin(x * 1.7))))
+        let swell: Double = 0.35 * sin(x / 3.1) * cos(x / 7.3)
+        let ripple: Double = 0.15 * sin(x * 1.7)
+        let level: Double = 0.45 + swell + ripple
+        levels.append(Float(max(0.05, min(1, level))))
     }
     recorder.showRecordingForSnapshots(
         elapsed: 18 * 60 + 42, levels: levels, tick: 37,
