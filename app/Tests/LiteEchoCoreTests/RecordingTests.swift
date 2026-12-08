@@ -156,3 +156,41 @@ import Testing
         #expect(throws: AudioMixer.MixError.self) { try AudioMixer.mix([], to: out, format: .wav) }
     }
 }
+
+@Suite struct TrackWriterTests {
+    private func buffer(_ format: AVAudioFormat, frames: AVAudioFrameCount) throws -> AVAudioPCMBuffer {
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+        buffer.frameLength = frames
+        for c in 0..<Int(format.channelCount) {
+            for i in 0..<Int(frames) { buffer.floatChannelData![c][i] = 0.25 }
+        }
+        return buffer
+    }
+
+    @Test func convertsAndWritesBuffers() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("track-\(UUID().uuidString).caf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let stereo = try #require(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2))
+        let writer = try TrackWriter(url: url, inputFormat: stereo)
+        writer.append(try buffer(stereo, frames: 4410), at: 12.5)
+        let done = writer.finish()
+        #expect(done.start == 12.5)
+        #expect(done.failure == nil)
+        #expect(try AVAudioFile(forReading: url).length > 4000)
+    }
+
+    @Test func aFailureIsReportedOnceAndStopsTheTrack() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("track-\(UUID().uuidString).caf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let format = AudioMixer.trackFormat
+        let writer = try TrackWriter(url: url, inputFormat: format)
+        writer.append(try buffer(format, frames: 4800), at: 1)
+        #expect(writer.fail("The disk is full.") == "The disk is full.")
+        #expect(writer.fail("again") == nil)
+        writer.append(try buffer(format, frames: 4800), at: 2)   // dropped
+        let done = writer.finish()
+        #expect(done.failure == "The disk is full.")
+        #expect(done.start == 1)
+        #expect(try AVAudioFile(forReading: url).length == 4800)
+    }
+}

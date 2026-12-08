@@ -52,7 +52,7 @@ public final class QueueStore {
     @ObservationIgnored private var runState = RunState()
     @ObservationIgnored private var activity: NSObjectProtocol?
     /// Recordings renamed while they were transcribing: the transcript moves to this path when done.
-    @ObservationIgnored private var pendingTranscriptRenames: [UUID: URL] = [:]
+    @ObservationIgnored private(set) var pendingTranscriptRenames: [UUID: URL] = [:]
 
     public init(model: AppModel, storeURL: URL? = nil) {
         self.model = model
@@ -120,9 +120,17 @@ public final class QueueStore {
     /// Whether a row offers renaming: recordings LiteEcho made, in any state.
     public func canRename(_ job: Job) -> Bool { job.isRecording && job.voiceMemo == nil }
 
+    /// Whether the engine may still open the job's audio: from launch until conversion is done, the
+    /// engine holds the original path and opens it late (after its imports), so the file must stay put.
+    public func isReadingAudio(_ job: Job) -> Bool {
+        if case .running(let stage, _, _) = job.state { return stage == .convert || stage == .download }
+        return false
+    }
+
     /// Checks a new name for a recording without changing anything.
     public func planRename(_ id: UUID, to name: String) -> Result<RecordingNaming.RenamePlan, RecordingNaming.RenameProblem>? {
         guard let job = jobs.first(where: { $0.id == id }), canRename(job) else { return nil }
+        if isReadingAudio(job) { return .failure(.busy) }
         let taken = Set(jobs.filter { $0.id != id }.map { $0.expectedOutput.standardizedFileURL.path.lowercased() })
         let folder: URL?
         if case .done(let output, _) = job.state { folder = output.deletingLastPathComponent() } else { folder = job.options.outputFolder }
@@ -130,7 +138,8 @@ public final class QueueStore {
     }
 
     /// Renames a recording's audio file and its transcript together. A transcript still being
-    /// written takes the new name when the job finishes.
+    /// written takes the new name when the job finishes. Refused (`.busy`) while the engine may
+    /// still open the audio.
     public func rename(_ id: UUID, to name: String) throws {
         guard let job = jobs.first(where: { $0.id == id }), let result = planRename(id, to: name) else { return }
         let plan = try result.get()

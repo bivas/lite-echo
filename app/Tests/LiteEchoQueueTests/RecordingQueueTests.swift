@@ -83,6 +83,33 @@ import LiteEchoShared
         #expect(meta.audio.lastPathComponent == "Interview.m4a")
     }
 
+    @Test func renameWaitsUntilTheEngineHasReadTheAudio() async throws {
+        let fx = try Fixture()
+        defer { fx.cleanup() }
+        let a = try fx.audio("Recording stuck.m4a")
+        let id = fx.store.addRecording(a, hold: false)
+        #expect(await waitUntil { fx.store.isRunning("Recording stuck.m4a") })
+        #expect(fx.store.planRename(id, to: "Later") == .failure(.busy))
+        #expect(throws: RecordingNaming.RenameProblem.busy) { try fx.store.rename(id, to: "Later") }
+        #expect(FileManager.default.fileExists(atPath: a.path))
+        fx.store.cancel(id)
+    }
+
+    @Test func renameWhileTranscribingMovesTheAudio() async throws {
+        let fx = try Fixture()
+        defer { fx.cleanup() }
+        let a = try fx.audio("Recording slow.m4a")
+        let id = fx.store.addRecording(a, hold: false)
+        #expect(await waitUntil {
+            if case .running(.transcribe, _, _) = fx.store.job(named: "Recording slow.m4a")?.state { return true }
+            return false
+        })
+        try fx.store.rename(id, to: "Renamed")
+        #expect(FileManager.default.fileExists(atPath: fx.audioDir.appendingPathComponent("Renamed.m4a").path))
+        #expect(fx.store.pendingTranscriptRenames[id]?.lastPathComponent == "Renamed.html")
+        fx.store.cancel(id)
+    }
+
     @Test func onlyRecordingsCanBeRenamed() async throws {
         let fx = try Fixture(paused: true)
         defer { fx.cleanup() }

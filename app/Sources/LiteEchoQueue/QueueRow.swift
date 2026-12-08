@@ -30,6 +30,7 @@ struct QueueRow: View {
                     } else {
                         HStack(spacing: 8) {
                             if store.canRename(job) {
+                                let reading = store.isReadingAudio(job)
                                 Button { renaming = true } label: {
                                     HStack(spacing: 5) {
                                         Text(job.displayName).font(.system(size: 14, weight: .semibold))
@@ -41,7 +42,9 @@ struct QueueRow: View {
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
-                                .help("Rename the recording and its transcript")
+                                .disabled(reading)
+                                .help(reading ? RecordingNaming.RenameProblem.busy.message
+                                              : "Rename the recording and its transcript")
                                 .accessibilityLabel("Rename \(job.displayName)")
                             } else {
                                 Text(job.displayName).font(.system(size: 14, weight: .semibold))

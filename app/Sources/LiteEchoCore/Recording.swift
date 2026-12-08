@@ -110,6 +110,8 @@ public enum RecordingNaming {
         case audioExists(String)
         case transcriptExists(String)
         case usedByAnotherJob(String)
+        /// The engine is still reading the audio file, so it can't move yet.
+        case busy
 
         public var message: String {
             switch self {
@@ -118,6 +120,7 @@ public enum RecordingNaming {
             case .audioExists(let name): "“\(name)” already exists in that folder. Pick another name."
             case .transcriptExists(let name): "A transcript named “\(name)” already exists. Pick another name."
             case .usedByAnotherJob(let name): "Another file in the queue will write “\(name)”. Pick another name."
+            case .busy: "LiteEcho is still reading this recording. You can rename it in a moment."
             }
         }
     }

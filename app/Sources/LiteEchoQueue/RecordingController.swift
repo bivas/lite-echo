@@ -147,7 +147,8 @@ public final class RecordingController {
         let hold = settings.afterRecording == .wait
         let work = workDir
         Task {
-            let tracks = await recorder.stop()
+            let result = await recorder.stop()
+            let tracks = result.tracks
             do {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 let url = RecordingNaming.freshURL(stem: stem, format: format, in: folder,
@@ -155,7 +156,13 @@ public final class RecordingController {
                 try await Task.detached(priority: .userInitiated) {
                     try AudioMixer.mix(tracks, to: url, format: format)
                 }.value
-                if let work { try? FileManager.default.removeItem(at: work) }
+                if let problem = result.problems.first {
+                    // Keep the raw tracks: they may hold more than the mix, and the user should know.
+                    let kept = work.map { " The raw audio is kept in \($0.path)." } ?? ""
+                    self.errorMessage = "Part of the recording is missing: \(problem) “\(url.lastPathComponent)” has what was recorded until then.\(kept)"
+                } else if let work {
+                    try? FileManager.default.removeItem(at: work)
+                }
                 let id = self.store.addRecording(url, hold: hold)
                 self.notifications.postSaved(name: url.deletingPathExtension().lastPathComponent,
                                              duration: self.elapsed, jobID: id, held: hold,

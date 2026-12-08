@@ -111,16 +111,36 @@ public final class Recorder: NSObject, @unchecked Sendable {
         }
     }
 
-    /// Stops capturing and returns the track files, lined up against each other.
-    public func stop() async -> [AudioMixer.Track] {
+    /// What `stop()` hands back: the track files, lined up against each other, and why any track
+    /// is incomplete (empty when every buffer was written).
+    public struct Result: Sendable {
+        public var tracks: [AudioMixer.Track]
+        public var problems: [String]
+    }
+
+    /// Stops capturing and returns the track files.
+    public func stop() async -> Result {
         await stopCapture()
         let all = writersLock.withLock { () -> [TrackWriter] in
             defer { _writers = [:] }
             return Array(_writers.values)
         }
-        let done = all.compactMap { $0.finish() }
-        guard let first = done.map(\.start).min() else { return [] }
-        return done.map { AudioMixer.Track(url: $0.url, offset: $0.start - first) }
+        let done = all.map { $0.finish() }
+        let problems = done.compactMap(\.failure)
+        let written = done.compactMap { item in item.start.map { (url: item.url, start: $0) } }
+        guard let first = written.map(\.start).min() else { return Result(tracks: [], problems: problems) }
+        return Result(tracks: written.map { AudioMixer.Track(url: $0.url, offset: $0.start - first) },
+                      problems: problems)
+    }
+
+    /// A writer that tells the controller the moment it can't write, so capture stops at once.
+    private func makeWriter(_ kind: Kind, url: URL, format: AVAudioFormat) throws -> TrackWriter {
+        let writer = try TrackWriter(url: url, inputFormat: format)
+        writer.onFailure = { [weak self] message in
+            let what = kind == .microphone ? "microphone" : "computer audio"
+            self?.onInterrupted?("Recording stopped: the \(what) track couldn’t be written (\(message)).")
+        }
+        return writer
     }
 
     private func stopCapture() async {
@@ -150,8 +170,8 @@ public final class Recorder: NSObject, @unchecked Sendable {
         }
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { throw RecorderError.microphoneUnavailable }
-        let writer = try TrackWriter(url: configuration.workDir.appendingPathComponent("microphone.caf"),
-                                     inputFormat: format)
+        let writer = try makeWriter(.microphone, url: configuration.workDir.appendingPathComponent("microphone.caf"),
+                                    format: format)
         writersLock.withLock { _writers[.microphone] = writer }
         input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, time in
             guard let self else { return }
@@ -237,7 +257,7 @@ extension Recorder: SCStreamOutput, SCStreamDelegate {
         let url = configuration.workDir.appendingPathComponent("system.caf")
         let writer = writersLock.withLock { () -> TrackWriter? in
             if let existing = _writers[.system] { return existing }
-            guard let made = try? TrackWriter(url: url, inputFormat: buffer.format) else { return nil }
+            guard let made = try? makeWriter(.system, url: url, format: buffer.format) else { return nil }
             _writers[.system] = made
             return made
         }
@@ -271,6 +291,10 @@ final class TrackWriter: @unchecked Sendable {
     private let converter: AVAudioConverter?
     private let inputFormat: AVAudioFormat
     private var start: TimeInterval?
+    private var failure: String?
+    /// Called once, from the audio thread, when a buffer can't be converted or written.
+    /// After that the writer drops every buffer: the file holds the audio up to the failure.
+    var onFailure: (@Sendable (String) -> Void)?
 
     init(url: URL, inputFormat: AVAudioFormat) throws {
         self.url = url
@@ -292,33 +316,52 @@ final class TrackWriter: @unchecked Sendable {
 
     /// `time`: host-clock seconds of the buffer's first sample.
     func append(_ buffer: AVAudioPCMBuffer, at time: TimeInterval) {
-        lock.lock(); defer { lock.unlock() }
-        guard let file else { return }
-        if start == nil { start = time }
-        guard let converter else {
-            try? file.write(from: buffer)
-            return
+        let failed: String? = lock.withLock {
+            guard let file, failure == nil else { return nil }
+            if start == nil { start = time }
+            do {
+                try file.write(from: try converted(buffer))
+                return nil
+            } catch {
+                return fail(error.localizedDescription)
+            }
         }
+        if let failed { onFailure?(failed) }
+    }
+
+    /// Marks the track as failed; returns the message the first time only. Call with `lock` held.
+    func fail(_ message: String) -> String? {
+        guard failure == nil else { return nil }
+        failure = message
+        return message
+    }
+
+    private func converted(_ buffer: AVAudioPCMBuffer) throws -> AVAudioPCMBuffer {
+        guard let converter else { return buffer }
         let ratio = AudioMixer.trackFormat.sampleRate / inputFormat.sampleRate
         let capacity = AVAudioFrameCount((Double(buffer.frameLength) * ratio).rounded(.up)) + 64
-        guard let out = AVAudioPCMBuffer(pcmFormat: AudioMixer.trackFormat, frameCapacity: capacity) else { return }
+        guard let out = AVAudioPCMBuffer(pcmFormat: AudioMixer.trackFormat, frameCapacity: capacity) else {
+            throw Recorder.RecorderError.failed("out of memory")
+        }
         var fed = false
         var error: NSError?
-        converter.convert(to: out, error: &error) { _, status in
+        let status = converter.convert(to: out, error: &error) { _, status in
             if fed { status.pointee = .noDataNow; return nil }
             fed = true
             status.pointee = .haveData
             return buffer
         }
-        if error == nil, out.frameLength > 0 { try? file.write(from: out) }
+        if let error { throw error }
+        if status == .error { throw Recorder.RecorderError.failed("the audio couldn’t be converted") }
+        return out
     }
 
-    /// Closes the file. nil when nothing was written.
-    func finish() -> (url: URL, start: TimeInterval)? {
+    /// Closes the file. `start` is nil when nothing was written; `failure` says why the track
+    /// stopped early, if it did.
+    func finish() -> (url: URL, start: TimeInterval?, failure: String?) {
         lock.lock(); defer { lock.unlock() }
         let length = file?.length ?? 0
         file = nil
-        guard let start, length > 0 else { return nil }
-        return (url, start)
+        return (url, length > 0 ? start : nil, failure)
     }
 }
