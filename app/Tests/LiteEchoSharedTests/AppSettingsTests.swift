@@ -102,3 +102,36 @@ import LiteEchoCore
     again.autoImportVoiceMemos = true
     #expect(again.autoImportSince! >= since!)
 }
+
+@MainActor @Test func recordingSettingsDefaultsAndPersist() {
+    let suite = "liteecho.tests.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let s = AppSettings(defaults: defaults)
+    #expect(s.recordingSource == .microphone)
+    #expect(s.recordingShortcut == nil)  // no shortcut until the user sets one
+    #expect(s.afterRecording == .transcribe)
+    #expect(s.recordingFormat == .m4a)
+    #expect(s.recordingNameStyle == .titled)
+    #expect(s.recordingFolder == nil)
+    #expect(s.resolvedRecordingFolder.lastPathComponent == "LiteEcho Recordings")
+    #expect(s.showRecordingTimeInMenuBar && s.keepAwakeWhileRecording)
+
+    s.recordingSource = .system
+    s.recordingMicrophoneUID = "BuiltInMicrophoneDevice"
+    s.recordingAppBundleID = "us.zoom.xos"
+    s.recordingAppName = "zoom.us"
+    s.recordingFolder = URL(fileURLWithPath: "/Volumes/Rec", isDirectory: true)
+    s.afterRecording = .wait
+    s.recordingFormat = .wav
+    s.recordingShortcut = RecordingShortcut(keyCode: 15, carbonModifiers: 2304, display: "⌥⌘R")
+    let again = AppSettings(defaults: defaults)
+    #expect(again.recordingSource == .system)
+    #expect(again.recordingMicrophoneUID == "BuiltInMicrophoneDevice")
+    #expect(again.recordingAppBundleID == "us.zoom.xos" && again.recordingAppName == "zoom.us")
+    #expect(again.resolvedRecordingFolder.path == "/Volumes/Rec")
+    #expect(again.afterRecording == .wait && again.recordingFormat == .wav)
+    #expect(again.recordingShortcut?.display == "⌥⌘R")
+    again.recordingShortcut = nil
+    #expect(AppSettings(defaults: defaults).recordingShortcut == nil)
+}

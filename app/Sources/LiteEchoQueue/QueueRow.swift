@@ -9,6 +9,8 @@ struct QueueRow: View {
     @StateVar private var renamingTranscript: URL?
     @StateVar private var pendingConfirmation: PendingConfirmation?
     @StateVar private var hovering = false
+    @StateVar private var renaming = false
+    @StateVar private var confirmDiscard = false
     @FocusState private var rowFocused: Bool
     @FocusState private var removeFocused: Bool
     @Environment(\.theme) private var theme
@@ -23,10 +25,31 @@ struct QueueRow: View {
             HStack(spacing: 14) {
                 icon.frame(width: 24)
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 8) {
-                        Text(job.displayName).font(.system(size: 14, weight: .semibold))
-                            .lineLimit(1).truncationMode(.middle)
-                        if job.voiceMemo != nil { VoiceMemoBadge(text: "Voice Memo", kind: .source) }
+                    if renaming {
+                        RecordingRenameField(job: job, store: store) { renaming = false }
+                    } else {
+                        HStack(spacing: 8) {
+                            if store.canRename(job) {
+                                Button { renaming = true } label: {
+                                    HStack(spacing: 5) {
+                                        Text(job.displayName).font(.system(size: 14, weight: .semibold))
+                                            .lineLimit(1).truncationMode(.middle)
+                                        Image(systemName: "pencil").font(.system(size: 11))
+                                            .foregroundStyle(theme.secondaryText)
+                                            .opacity(hovering ? 1 : 0.6)
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .help("Rename the recording and its transcript")
+                                .accessibilityLabel("Rename \(job.displayName)")
+                            } else {
+                                Text(job.displayName).font(.system(size: 14, weight: .semibold))
+                                    .lineLimit(1).truncationMode(.middle)
+                            }
+                            if job.voiceMemo != nil { VoiceMemoBadge(text: "Voice Memo", kind: .source) }
+                            if job.isRecording { VoiceMemoBadge(text: "Recorded", kind: .source) }
+                        }
                     }
                     Text(subtitle).font(.caption).foregroundStyle(theme.secondaryText)
                     if case .failed(let message) = job.state {
@@ -66,6 +89,13 @@ struct QueueRow: View {
             }
         }
         .queueConfirmation($pendingConfirmation, store: store)
+        .confirmationDialog("Move “\(job.displayName)” to the Trash?", isPresented: $confirmDiscard) {
+            Button("Move to Trash", role: .destructive) {
+                do { try store.discardRecording(job.id) } catch { NSSound.beep() }
+            }
+        } message: {
+            Text("The recording is removed from the queue and its audio file goes to the Trash.")
+        }
         .sheet(isPresented: Binding(get: { renamingTranscript != nil },
                                     set: { if !$0 { renamingTranscript = nil } })) {
             if let url = renamingTranscript {
@@ -86,6 +116,9 @@ struct QueueRow: View {
                 .accessibilityLabel("Done")
         case .running:
             ProgressView().controlSize(.small).accessibilityLabel("Running")
+        case .waiting where job.isHeld:
+            Image(systemName: "pause.circle").font(.system(size: 22)).foregroundStyle(theme.danger)
+                .accessibilityLabel("On hold")
         case .waiting:
             Image(systemName: "clock").font(.system(size: 22)).foregroundStyle(theme.secondaryText)
                 .accessibilityLabel("Waiting")
@@ -109,6 +142,21 @@ struct QueueRow: View {
         case .running:
             Button("Cancel") { pendingConfirmation = store.request(.stop(job)) }
                 .buttonStyle(.themedSecondary)
+        case .waiting where job.isHeld:
+            Button("Transcribe") { store.startHeld(job.id) }
+                .buttonStyle(.themedPrimary)
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([job.audio]) }
+                .buttonStyle(.themedSecondary)
+            Button { confirmDiscard = true } label: {
+                Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(theme.secondaryText)
+                    .frame(width: 22, height: 22)
+                    .background(Circle().fill(theme.control))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Discard the recording")
+            .accessibilityLabel("Discard “\(job.displayName)”")
         case .waiting:
             Button("Remove") { pendingConfirmation = store.request(.remove(job)) }
                 .buttonStyle(.themedSecondary)

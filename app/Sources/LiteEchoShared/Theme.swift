@@ -114,6 +114,15 @@ public enum Theme: String, CaseIterable, Identifiable, Sendable {
     public var danger: Color { Color(rgb: palette.danger) }
     public var warning: Color { Color(rgb: palette.warning) }
 
+    /// The colours the recording wave steps through: four of the theme's Appearance swatches
+    /// (window, accent, text, success), with a repeat replaced so all four differ.
+    public var waveColors: [UInt32] {
+        let p = palette
+        var colors = [p.window, p.accent, p.text, p.success]
+        if colors[3] == colors[1] { colors[3] = p.secondaryText }
+        return colors
+    }
+
     // MARK: Fonts
 
     /// A heading/title font in this theme's heading design.

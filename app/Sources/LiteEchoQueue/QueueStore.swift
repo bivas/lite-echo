@@ -51,6 +51,8 @@ public final class QueueStore {
     @ObservationIgnored private var cancelRequested = false
     @ObservationIgnored private var runState = RunState()
     @ObservationIgnored private var activity: NSObjectProtocol?
+    /// Recordings renamed while they were transcribing: the transcript moves to this path when done.
+    @ObservationIgnored private var pendingTranscriptRenames: [UUID: URL] = [:]
 
     public init(model: AppModel, storeURL: URL? = nil) {
         self.model = model
@@ -81,6 +83,94 @@ public final class QueueStore {
         guard added else { return }
         persist()
         pump()
+    }
+
+    // MARK: Recordings
+
+    /// Adds a file LiteEcho just recorded. With `hold`, it waits until `startHeld` is called.
+    @discardableResult
+    public func addRecording(_ url: URL, hold: Bool) -> UUID {
+        let job = Job(audio: url.standardizedFileURL, options: model.settings.newJobOptions,
+                      recorded: true, onHold: hold ? true : nil)
+        jobs.append(job)
+        loadDuration(for: job)
+        persist()
+        pump()
+        return job.id
+    }
+
+    /// Starts a recording that was held ("Wait for me").
+    public func startHeld(_ id: UUID) {
+        guard let job = jobs.first(where: { $0.id == id }), job.isHeld else { return }
+        mutate(id) { $0.onHold = nil }
+        persist()
+        pump()
+    }
+
+    /// Moves a recording's audio file to the Trash and removes its row. Only for files LiteEcho
+    /// recorded that are not transcribing.
+    public func discardRecording(_ id: UUID) throws {
+        guard let job = jobs.first(where: { $0.id == id }), job.isRecording, !isRunning(job.state) else { return }
+        if FileManager.default.fileExists(atPath: job.audio.path) {
+            try FileManager.default.trashItem(at: job.audio, resultingItemURL: nil)
+        }
+        remove(id)
+    }
+
+    /// Whether a row offers renaming: recordings LiteEcho made, in any state.
+    public func canRename(_ job: Job) -> Bool { job.isRecording && job.voiceMemo == nil }
+
+    /// Checks a new name for a recording without changing anything.
+    public func planRename(_ id: UUID, to name: String) -> Result<RecordingNaming.RenamePlan, RecordingNaming.RenameProblem>? {
+        guard let job = jobs.first(where: { $0.id == id }), canRename(job) else { return nil }
+        let taken = Set(jobs.filter { $0.id != id }.map { $0.expectedOutput.standardizedFileURL.path.lowercased() })
+        let folder: URL?
+        if case .done(let output, _) = job.state { folder = output.deletingLastPathComponent() } else { folder = job.options.outputFolder }
+        return RecordingNaming.planRename(audio: job.audio, to: name, transcriptFolder: folder, takenTranscripts: taken)
+    }
+
+    /// Renames a recording's audio file and its transcript together. A transcript still being
+    /// written takes the new name when the job finishes.
+    public func rename(_ id: UUID, to name: String) throws {
+        guard let job = jobs.first(where: { $0.id == id }), let result = planRename(id, to: name) else { return }
+        let plan = try result.get()
+        let fm = FileManager.default
+        if plan.audio.path != job.audio.standardizedFileURL.path {
+            try fm.moveItem(at: job.audio, to: plan.audio)
+        }
+        var newState = job.state
+        if case .done(let output, let sampled) = job.state {
+            if plan.transcript.path != output.standardizedFileURL.path, fm.fileExists(atPath: output.path) {
+                do {
+                    try fm.moveItem(at: output, to: plan.transcript)
+                } catch {
+                    try? fm.moveItem(at: plan.audio, to: job.audio)
+                    throw error
+                }
+            }
+            relinkTranscript(at: plan.transcript, from: job.audio, to: plan.audio, oldTranscript: output)
+            newState = .done(output: plan.transcript, sampled: sampled)
+        } else if isRunning(job.state) {
+            pendingTranscriptRenames[id] = plan.transcript
+        }
+        mutate(id) { $0.audio = plan.audio; $0.state = newState }
+        persist()
+    }
+
+    /// Points a renamed transcript at its renamed audio and moves the app's notes about it.
+    private func relinkTranscript(at transcript: URL, from oldAudio: URL, to newAudio: URL, oldTranscript: URL) {
+        if let html = try? String(contentsOf: transcript, encoding: .utf8) {
+            let updated = TranscriptRelink.relinked(html, from: oldAudio, to: newAudio)
+            if updated != html { try? Data(updated.utf8).write(to: transcript, options: .atomic) }
+        }
+        let store = TranscriptMetadataStore(paths: model.paths)
+        if var metadata = store.load(for: oldTranscript) {
+            metadata.audio = newAudio
+            try? store.save(metadata, for: transcript)
+            if oldTranscript.standardizedFileURL != transcript.standardizedFileURL {
+                try? FileManager.default.removeItem(at: store.fileURL(for: oldTranscript))
+            }
+        }
     }
 
     /// Ids of memos with a waiting or running job.
@@ -238,7 +328,7 @@ public final class QueueStore {
         // Jobs wait while the engine reports a model as missing (never an automatic download).
         // Without an answer yet (engineInfo nil) the engine itself decides.
         guard !isPaused, currentJobID == nil, model.engineInfo == nil || model.modelsReady,
-              let job = jobs.first(where: { $0.state == .waiting }) else {
+              let job = jobs.first(where: { $0.state == .waiting && !$0.isHeld }) else {
             updateSystemState()
             return
         }
@@ -330,7 +420,7 @@ public final class QueueStore {
         writeLog(for: job.id, text: launchError.map { "Could not start the engine: \($0)\n" } ?? result?.stderrTail ?? "")
         currentProcess = nil
         currentJobID = nil
-        defer { pump() }
+        defer { pump(); pendingTranscriptRenames[job.id] = nil }
         guard let current = jobs.first(where: { $0.id == job.id }) else { return }
 
         var newState: JobState
@@ -341,7 +431,14 @@ public final class QueueStore {
             newState = .failed(message: "Could not start the engine: \(launchError)")
             notifyOutcome = false
         } else if let result, result.exitCode == 0, let done = state.done {
-            let output = done.output.map { URL(fileURLWithPath: $0) } ?? current.expectedOutput
+            var output = done.output.map { URL(fileURLWithPath: $0) } ?? current.expectedOutput
+            // The recording was renamed while it transcribed: the transcript follows it.
+            if let renamed = pendingTranscriptRenames[job.id], renamed.path != output.standardizedFileURL.path,
+               !FileManager.default.fileExists(atPath: renamed.path),
+               (try? FileManager.default.moveItem(at: output, to: renamed)) != nil {
+                relinkTranscript(at: renamed, from: job.audio, to: current.audio, oldTranscript: output)
+                output = renamed
+            }
             newState = .done(output: output, sampled: done.sampled)
             if let memo = current.voiceMemo {
                 importedMemoIDs = ImportedVoiceMemoStore(paths: model.paths).insert(memo.id)

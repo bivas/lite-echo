@@ -31,7 +31,7 @@ struct Sample {
     let queue: QueueStore
     let defaultsName: String
 
-    init(theme: Theme, models: ModelsState, withQueue: Bool) throws {
+    init(theme: Theme, models: ModelsState, withQueue: Bool, withRecordings: Bool = false) throws {
         let fm = FileManager.default
         let paths = AppPaths(supportDir: supportDir, bundleResources: nil)
         // A harmless stand-in so the app treats the engine as installed. It is never run.
@@ -53,7 +53,7 @@ struct Sample {
         model.setupDismissed = false
 
         let queueFile = sandboxRoot.appendingPathComponent("queue.json")
-        if withQueue { try Self.writeQueue(to: queueFile) }
+        if withQueue { try Self.writeQueue(to: queueFile, withRecordings: withRecordings) }
         queue = QueueStore(model: model, storeURL: queueFile)
         // Nothing here calls pump(), so no job can start (and the engine is a stub anyway).
         queue.showSavedJobsAsIsForSnapshots()
@@ -112,21 +112,22 @@ struct Sample {
         return url
     }
 
-    static func writeQueue(to file: URL) throws {
+    static func writeQueue(to file: URL, withRecordings: Bool = false) throws {
         let dir = sandboxRoot.appendingPathComponent("Audio", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let now = Date()
         let auto = JobOptions()
         func job(_ name: String, seconds: Int, age: TimeInterval, state: JobState,
-                 language: String? = nil, speakers: Int? = nil) throws -> Job {
+                 language: String? = nil, speakers: Int? = nil,
+                 recorded: Bool? = nil, onHold: Bool? = nil) throws -> Job {
             let audio = try writeAudio(name, seconds: seconds, in: dir)
             return Job(audio: audio, options: auto, state: state, addedAt: now.addingTimeInterval(-age),
-                       detectedLanguage: language, detectedSpeakers: speakers)
+                       detectedLanguage: language, detectedSpeakers: speakers, recorded: recorded, onHold: onHold)
         }
         func done(_ name: String) -> JobState {
             .done(output: dir.appendingPathComponent((name as NSString).deletingPathExtension + ".html"), sampled: [])
         }
-        let jobs = [
+        var jobs = [
             try job("Interview draft.mp3", seconds: 33 * 60 + 8, age: 3600, state: done("Interview draft.mp3"),
                     language: "he", speakers: 2),
             try job("Team sync.m4a", seconds: 47 * 60 + 12, age: 2400, state: done("Team sync.m4a"),
@@ -137,6 +138,13 @@ struct Sample {
                     language: "he", speakers: 2),
             try job("Product demo.m4a", seconds: 8 * 60 + 5, age: 60, state: .waiting),
         ]
+        if withRecordings {
+            jobs.insert(try job("Recording 2026-12-08 09.30.m4a", seconds: 12 * 60 + 40, age: 3000,
+                                state: done("Recording 2026-12-08 09.30.m4a"), language: "en", speakers: 2,
+                                recorded: true), at: 2)
+            jobs.append(try job("Recording 2026-12-08 14.32.m4a", seconds: 5 * 60 + 17, age: 30, state: .waiting,
+                                recorded: true, onHold: true))
+        }
         try JSONEncoder().encode(jobs).write(to: file)
     }
 }
@@ -275,7 +283,7 @@ func mainWindow(theme: Theme) throws -> NSBitmapImageRep {
     let sample = try Sample(theme: theme, models: .bothReady, withQueue: true)
     defer { sample.cleanup() }
     sample.waitForDurations()
-    let view = QueueRootView(store: sample.queue)
+    let view = QueueRootView(store: sample.queue, recorder: RecordingController(store: sample.queue))
         .environment(sample.model)
         .environment(sample.model.settings)
         .themed(sample.model.settings)
@@ -292,8 +300,41 @@ func preferences(tab: SettingsTab, size: NSSize,
         .environment(sample.model)
         .environment(sample.model.settings)
         .environment(\.commandLineToolPreview, cli)
+        .environment(\.recordingDevicesPreview, RecordingDevicesPreview(
+            defaultMicrophone: "MacBook Pro Microphone",
+            microphones: [AudioInputDevice(id: "builtin", name: "MacBook Pro Microphone"),
+                          AudioInputDevice(id: "usb", name: "USB Microphone")],
+            apps: [(bundleID: "us.zoom.xos", name: "Zoom"), (bundleID: "com.apple.Safari", name: "Safari")]))
         .themed(sample.model.settings)
     return renderWindow(view, size: size, title: "Settings", dark: false)
+}
+
+/// A recorder showing a recording in progress (nothing is captured).
+@MainActor
+func recordingInProgress(_ sample: Sample) -> RecordingController {
+    let recorder = RecordingController(store: sample.queue)
+    let levels: [Float] = (0..<RecordingController.levelHistory).map { i in
+        let x = Double(i)
+        return Float(max(0.05, min(1, 0.45 + 0.35 * sin(x / 3.1) * cos(x / 7.3) + 0.15 * sin(x * 1.7))))
+    }
+    recorder.showRecordingForSnapshots(
+        elapsed: 18 * 60 + 42, levels: levels, tick: 37,
+        plannedURL: RecordingNaming.defaultFolder.appendingPathComponent("Recording 2026-12-08 14.32.m4a"),
+        source: .both, microphoneName: "MacBook Pro Microphone", appName: "Zoom")
+    return recorder
+}
+
+@MainActor
+func recordingWindow(theme: Theme, recording: Bool) throws -> NSBitmapImageRep {
+    let sample = try Sample(theme: theme, models: .bothReady, withQueue: true, withRecordings: true)
+    defer { sample.cleanup() }
+    sample.waitForDurations()
+    let recorder = recording ? recordingInProgress(sample) : RecordingController(store: sample.queue)
+    let view = QueueRootView(store: sample.queue, recorder: recorder)
+        .environment(sample.model)
+        .environment(sample.model.settings)
+        .themed(sample.model.settings)
+    return renderWindow(view, size: mainSize, title: "LiteEcho", dark: theme.isDark)
 }
 
 let screens: [Screen] = [
@@ -303,13 +344,30 @@ let screens: [Screen] = [
     Screen(name: "main-mint") { try mainWindow(theme: .mint) },
     Screen(name: "main-paper") { try mainWindow(theme: .paper) },
     Screen(name: "preferences-appearance") {
-        try preferences(tab: .general, size: NSSize(width: 580, height: 460))
+        try preferences(tab: .general, size: NSSize(width: 600, height: 520))
+    },
+    Screen(name: "preferences-recording") {
+        try preferences(tab: .recording, size: NSSize(width: 600, height: 520))
+    },
+    Screen(name: "recording-professional") { try recordingWindow(theme: .professional, recording: true) },
+    Screen(name: "recording-cyberpunk") { try recordingWindow(theme: .cyberpunk, recording: true) },
+    Screen(name: "recordings-queue") { try recordingWindow(theme: .professional, recording: false) },
+    Screen(name: "menubar-recording") {
+        let sample = try Sample(theme: .professional, models: .bothReady, withQueue: true)
+        defer { sample.cleanup() }
+        sample.waitForDurations()
+        let recorder = recordingInProgress(sample)
+        let view = MenuBarContent(store: sample.queue, recorder: recorder)
+            .environment(sample.model)
+            .environment(sample.model.settings)
+            .themed(sample.model.settings)
+        return renderPanel(view, width: 320, dark: false)
     },
     Screen(name: "preferences-models") {
-        try preferences(tab: .models, size: NSSize(width: 580, height: 460))
+        try preferences(tab: .models, size: NSSize(width: 600, height: 520))
     },
     Screen(name: "preferences-cli") {
-        try preferences(tab: .advanced, size: NSSize(width: 580, height: 460),
+        try preferences(tab: .advanced, size: NSSize(width: 600, height: 520),
                         cli: CommandLineToolPreview(status: .installedOnPath, shellPath: "/bin/zsh",
                                                     engineVersion: "0.5.0"))
     },
@@ -317,7 +375,7 @@ let screens: [Screen] = [
         let sample = try Sample(theme: .professional, models: .bothReady, withQueue: true)
         defer { sample.cleanup() }
         sample.waitForDurations()
-        let view = MenuBarContent(store: sample.queue)
+        let view = MenuBarContent(store: sample.queue, recorder: RecordingController(store: sample.queue))
             .environment(sample.model)
             .environment(sample.model.settings)
             .themed(sample.model.settings)

@@ -60,3 +60,14 @@ import Testing
         #expect(Theme.contrastRatio(p.onAccent, p.accent) >= 4.5, "\(name): onAccent on accent")
     }
 }
+
+@Test func waveColorsAreFourDistinctSwatches() {
+    for theme in Theme.allCases {
+        let colors = theme.waveColors
+        #expect(colors.count == 4)
+        #expect(Set(colors).count == 4, "\(theme)")
+    }
+    let p = Theme.professional.palette
+    #expect(Theme.professional.waveColors == [p.window, p.accent, p.text, p.success])
+    #expect(Theme.mint.waveColors[3] == Theme.mint.palette.secondaryText)
+}

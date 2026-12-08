@@ -194,10 +194,14 @@ public struct Job: Codable, Identifiable, Equatable, Sendable {
     /// Set when the job transcribes a Voice Memo (then `audio` is only a placeholder and the
     /// engine reads the recording itself). Optional, so queues saved before it existed still load.
     public var voiceMemo: VoiceMemoRef?
+    /// True when LiteEcho recorded the audio itself (the file is LiteEcho's to rename).
+    public var recorded: Bool?
+    /// A waiting job on hold does not start until the user starts it ("Wait for me").
+    public var onHold: Bool?
 
     public init(id: UUID = UUID(), audio: URL, options: JobOptions, state: JobState = .waiting,
                 addedAt: Date = Date(), detectedLanguage: String? = nil, detectedSpeakers: Int? = nil,
-                voiceMemo: VoiceMemoRef? = nil) {
+                voiceMemo: VoiceMemoRef? = nil, recorded: Bool? = nil, onHold: Bool? = nil) {
         self.id = id
         self.audio = audio
         self.options = options
@@ -206,7 +210,13 @@ public struct Job: Codable, Identifiable, Equatable, Sendable {
         self.detectedLanguage = detectedLanguage
         self.detectedSpeakers = detectedSpeakers
         self.voiceMemo = voiceMemo
+        self.recorded = recorded
+        self.onHold = onHold
     }
+
+    public var isRecording: Bool { recorded == true }
+    /// Waiting, but held until the user starts it.
+    public var isHeld: Bool { onHold == true && state == .waiting }
 
     /// A job for one Voice Memo. The placeholder audio path is never opened.
     public static func voiceMemo(_ ref: VoiceMemoRef, options: JobOptions, addedAt: Date = Date()) -> Job {

@@ -102,7 +102,7 @@ public enum QueueFormat {
         parts.append(languagePart(for: job, languages: languages))
         parts.append(speakersPart(for: job))
         switch job.state {
-        case .waiting: parts.append("waiting")
+        case .waiting: parts.append(job.isHeld ? "on hold until you start it" : "waiting")
         case .cancelled: parts.append("cancelled")
         case .done: if let took { parts.append(finishedIn(took)) }
         case .running, .failed: break

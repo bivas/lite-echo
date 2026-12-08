@@ -2,11 +2,13 @@
 
 # LiteEcho
 
-**Local transcription with speaker labels for macOS.** Drop in a recording and get a clean,
+**Local transcription with speaker labels for macOS.** Drop in a recording, or record one in the
+app, and get a clean,
 browser-ready HTML transcript showing who said what. It uses Whisper large-v3-turbo for speech and
 pyannote community-1 for speakers, and runs entirely on your Mac.
 
 - A native SwiftUI app with a queue, progress per stage, a menu bar item and notifications
+- Record from the app or the menu bar: microphone, computer audio, or both, transcribed when you stop
 - A `liteecho` command-line tool, using the same engine and the same models
 - 100 languages with auto-detect, and tuned prompts for 66 of them
 - Speaker presets (Solo, Conversation, Meeting) or an exact count or range
@@ -21,6 +23,8 @@ pyannote community-1 for speakers, and runs entirely on your Mac.
 | ![Main window, Echo Mint theme](docs/screenshots/main-mint.png) | ![Main window, Paper Studio theme](docs/screenshots/main-paper.png) |
 | ![Preferences: Appearance](docs/screenshots/preferences-appearance.png) | ![Preferences: Models](docs/screenshots/preferences-models.png) |
 | ![Preferences: command-line tool](docs/screenshots/preferences-cli.png) | ![Menu bar panel](docs/screenshots/menubar-panel.png) |
+| ![Recording in progress](docs/screenshots/recording-professional.png) | ![Recording in progress, Cyberpunk theme](docs/screenshots/recording-cyberpunk.png) |
+| ![Preferences: Recording](docs/screenshots/preferences-recording.png) | ![Menu bar panel while recording](docs/screenshots/menubar-recording.png) |
 
 ![First run: setting up the models](docs/screenshots/setup-models.png)
 
@@ -61,6 +65,25 @@ the wheel bundled in the app. Then, for each model, you choose:
 - **Results:** transcripts are saved as HTML next to the audio, or in a folder you choose, and open in
   your default browser. To rename speakers, use *Rename Speakers…* in the context menu of a finished
   row.
+- **Recording:** press **Record** in the toolbar, choose *Start Recording* in the File menu, or start
+  it from the menu bar. While it runs, a card with the timer, a live level meter, **Pause**,
+  **Discard** and **Stop** takes the place of the drop zone, and the menu bar icon becomes a wave in
+  your theme's colours with the elapsed time.
+  - **What it records:** the microphone by default. In Preferences › Recording you can switch to
+    computer audio (all apps, or one app such as Zoom) or **Both**, which mixes your voice and the
+    computer's sound into one file. The menu bar also has a *Record from* choice.
+  - **Permissions:** macOS asks for Microphone access the first time. Computer audio needs a separate
+    approval in System Settings › Privacy & Security › Screen & System Audio Recording; on a managed
+    Mac an administrator may have to allow it. After allowing it, quit and reopen LiteEcho.
+  - **Where it's saved:** `~/Documents/LiteEcho Recordings` as M4A by default, named
+    `Recording 2026-12-08 14.32`. You can pick another folder, a date-only name, or WAV. An existing
+    file is never overwritten.
+  - **When it stops:** by default the recording joins the queue and is transcribed. Choose *Wait for
+    me* instead and it waits on hold, with **Transcribe** and discard buttons, and a notification you
+    can start it from.
+  - **Renaming:** click a recording's name in the queue. The recording and its transcript are renamed
+    together, and a name that's already taken (by a file, or by another file in the queue) is refused.
+  - **Shortcut:** none by default. You can set a global one in Preferences › Recording.
 - **Voice Memos:** *Import from Voice Memos…* (by the drop zone, in File (⇧⌘I) or in the menu bar)
   lists your memos with title, date, length and folder.
   - Pick the ones to transcribe. Memos you've already imported are skipped.
@@ -71,6 +94,8 @@ the wheel bundled in the app. Then, for each model, you choose:
   - Without the permission, you can still drag memos onto LiteEcho, but you get the audio only.
 - **Preferences** (gear button at the top right, or ⌘,):
   - Appearance: five themes (Professional, Cyberpunk, Lite Lime, Echo Mint, Paper Studio)
+  - Recording: what to record, the microphone, a shortcut, where recordings go, and whether they're
+    transcribed right away
   - Model locations
   - Voice Memos: access, where transcripts are saved, automatic import
   - The Hugging Face token, kept in the Keychain
