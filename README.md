@@ -65,8 +65,9 @@ the wheel bundled in the app. Then, for each model, you choose:
 - **Results:** transcripts are saved as HTML next to the audio, or in a folder you choose, and open in
   your default browser. To rename speakers, use *Rename Speakers…* in the context menu of a finished
   row.
-- **Recording:** press **Record** in the toolbar, choose *Start Recording* in the File menu, or start
-  it from the menu bar. While it runs, a card with the timer, a live level meter, **Pause**,
+- **Recording:** click **Start a new recording** beside the drop zone (the menu under it picks the
+  source), press **Record** in the toolbar, choose *Start Recording* in the File menu, or start it
+  from the menu bar. While it runs, a card with the timer, a live level meter, **Pause**,
   **Discard** and **Stop** takes the place of the drop zone, and the menu bar icon becomes a wave in
   your theme's colours with the elapsed time.
   - **What it records:** the microphone by default. In Preferences › Recording you can switch to

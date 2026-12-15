@@ -83,47 +83,82 @@ public struct QueueRootView: View {
 
     // MARK: Drop zone
 
+    /// The drop zone, and beside it (when recording is available) "or" and a way to start a
+    /// recording. Both halves share one grid, so their icons, titles, helper text and buttons line
+    /// up row by row.
     private var dropZone: some View {
-        Button { addFilesWithPanel() } label: {
-            VStack(spacing: 10) {
-                Image(systemName: "waveform").font(.system(size: 30)).foregroundStyle(theme.accentText)
-                    .accessibilityHidden(true)
-                Text("Drop audio or video files here, or click to choose").themedHeading(15)
-                Text("m4a, mp3, wav, mp4, mov and anything else FFmpeg reads. Files are processed on this Mac only.")
-                    .font(.callout).foregroundStyle(theme.secondaryText).multilineTextAlignment(.center)
-                // Room for the Voice Memos button laid over the bottom of the zone.
-                Color.clear.frame(height: 30)
+        let shape = RoundedRectangle(cornerRadius: theme.cornerRadius + 4)
+        return Grid(horizontalSpacing: Self.halfGap, verticalSpacing: 10) {
+            GridRow {
+                dropHalf { DropZoneIcon(size: Self.iconSize) }
+                if let recorder { RecordStartButton(recorder: recorder, size: Self.iconSize) }
             }
-            .frame(maxWidth: .infinity, minHeight: 150)
-            .padding(20)
-            .background(RoundedRectangle(cornerRadius: theme.cornerRadius + 4)
-                .fill(isTargeted ? theme.soft : theme.control))
-            .overlay(RoundedRectangle(cornerRadius: theme.cornerRadius + 4)
-                .strokeBorder(theme.hasGlow || isTargeted ? theme.accent : theme.secondaryText.opacity(0.55),
-                              style: StrokeStyle(lineWidth: 2, dash: [6, 4])))
-            .themedGlow(isTargeted)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Add audio files")
-        .accessibilityHint("Opens a file picker; you can also drop files here")
-        // A sibling above the zone's button, so clicking it never opens the file picker.
-        .overlay(alignment: .bottom) {
-            Button { store.model.showVoiceMemoImport = true } label: {
-                Label("Import from Voice Memos…", systemImage: "mic")
+            GridRow {
+                dropHalf { Text("Drop audio or video files, or click to choose").themedHeading(15) }
+                if recorder != nil { Text("Start a new recording").themedHeading(15) }
             }
-            .buttonStyle(.themedSecondary)
-            .padding(.bottom, 18)
-            .help("Pick recordings from the Voice Memos app")
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+            GridRow(alignment: .top) {
+                dropHalf {
+                    Text("m4a, mp3, wav, mp4, mov and anything else FFmpeg reads. Files are processed on this Mac only.")
+                }
+                if recorder != nil {
+                    Text(QueueFormat.recordingHint(folder: store.model.settings.resolvedRecordingFolder,
+                                                   after: store.model.settings.afterRecording))
+                }
+            }
+            .font(.callout).foregroundStyle(theme.secondaryText)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: 380)
+            GridRow {
+                Button { store.model.showVoiceMemoImport = true } label: {
+                    Label("Import from Voice Memos…", systemImage: "mic")
+                }
+                .buttonStyle(.themedSecondary)
+                .help("Pick recordings from the Voice Memos app")
+                if recorder != nil { RecordingSourceMenu(settings: store.model.settings) }
+            }
         }
-        .onHover { inside in
-            if inside, !isHovering { NSCursor.pointingHand.push(); isHovering = true }
-            else if !inside, isHovering { NSCursor.pop(); isHovering = false }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 22)
+        .padding(.horizontal, 26)
+        // The whole drop half opens the file picker; its texts let clicks through to this button.
+        .background(alignment: .leading) {
+            GeometryReader { proxy in
+                Button { addFilesWithPanel() } label: { Color.clear.contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
+                    .frame(width: recorder == nil ? proxy.size.width : proxy.size.width / 2)
+                    .accessibilityLabel("Add audio files")
+                    .accessibilityHint("Opens a file picker; you can also drop files here")
+                    .onHover { inside in
+                        if inside, !isHovering { NSCursor.pointingHand.push(); isHovering = true }
+                        else if !inside, isHovering { NSCursor.pop(); isHovering = false }
+                    }
+            }
         }
+        .overlay { if recorder != nil { OrDivider() } }
+        .background(shape.fill(isTargeted ? theme.soft : theme.control))
+        .overlay(shape.strokeBorder(theme.hasGlow || isTargeted ? theme.accent : theme.secondaryText.opacity(0.55),
+                                    style: StrokeStyle(lineWidth: 2, dash: [6, 4])))
+        .themedGlow(isTargeted)
         .onDisappear { if isHovering { NSCursor.pop(); isHovering = false } }
         .onDrop(of: [.fileURL], isTargeted: $isTargeted) { providers in
             handleDrop(providers)
         }
+    }
+
+    static let iconSize: CGFloat = 56
+    /// Room between the halves for the divider and its "or".
+    static let halfGap: CGFloat = 57
+
+    /// A cell of the drop half: drawn, but clicks go to the file-picker button behind it.
+    private func dropHalf<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .frame(maxWidth: .infinity)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {

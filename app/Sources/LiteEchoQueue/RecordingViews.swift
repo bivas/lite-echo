@@ -300,3 +300,94 @@ struct RecordingRenameField: View {
         }
     }
 }
+
+// MARK: - Drop zone's record half
+
+/// The drop half's icon: the waveform in a tinted circle, the same size as the record button.
+struct DropZoneIcon: View {
+    let size: CGFloat
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        // An accent tint rather than `soft`, which nearly matches the zone's fill in dark themes.
+        Circle().fill(theme.accent.opacity(0.16))
+            .frame(width: size, height: size)
+            .overlay(Image(systemName: "waveform").font(.system(size: size * 0.46)).foregroundStyle(theme.accentText))
+            .accessibilityHidden(true)
+    }
+}
+
+/// The round red button that starts a recording, beside the drop zone.
+struct RecordStartButton: View {
+    let recorder: RecordingController
+    let size: CGFloat
+    @StateVar private var hovering = false
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Button { recorder.start() } label: {
+            // The ring stays inside `size`, so the button matches the drop half's icon exactly.
+            Circle().fill(theme.danger.opacity(hovering ? 0.45 : 0.25))
+                .overlay(Circle().fill(theme.danger).padding(4))
+                .overlay(Circle().fill(.white).frame(width: size * 0.3, height: size * 0.3))
+                .frame(width: size, height: size)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(recorder.isActive)
+        .onHover { hovering = $0 }
+        .help(recorder.store.model.settings.recordingShortcut.map { "Start a new recording (\($0.display))" }
+              ?? "Start a new recording")
+        .accessibilityLabel("Start a new recording")
+    }
+}
+
+/// "Microphone ▾": picks what the next recording captures.
+struct RecordingSourceMenu: View {
+    let settings: AppSettings
+
+    var body: some View {
+        Menu {
+            Picker("Record from", selection: Bindable(settings).recordingSource) {
+                ForEach(RecordingSource.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: Self.symbol(settings.recordingSource))
+                Text(settings.recordingSource.title)
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+            }
+        }
+        .menuIndicator(.hidden)
+        .menuStyle(.button)
+        .buttonStyle(.themedSecondary)
+        .fixedSize()
+        .help("Choose what to record")
+        .accessibilityLabel("Record from: \(settings.recordingSource.title)")
+    }
+
+    static func symbol(_ source: RecordingSource) -> String {
+        switch source {
+        case .microphone: "mic"
+        case .system: "speaker.wave.2"
+        case .both: "mic.and.signal.meter"
+        }
+    }
+}
+
+/// The line between the drop and record halves, with "or" in its middle.
+struct OrDivider: View {
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        ZStack {
+            theme.separator.frame(width: 1).padding(.vertical, 20)
+            Text("or").font(.caption.weight(.semibold)).foregroundStyle(theme.secondaryText)
+                .padding(.vertical, 6).padding(.horizontal, 4)
+                .background(theme.control)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
