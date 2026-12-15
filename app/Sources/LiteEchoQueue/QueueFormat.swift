@@ -12,6 +12,12 @@ public enum QueueFormat {
     }
 
     /// Position inside the audio: "09:50", "1:02:05".
+    /// The helper line under "Start a new recording": where it goes and what happens next.
+    public static func recordingHint(folder: URL, after: AfterRecording) -> String {
+        let next = after == .transcribe ? "then transcribed when you stop" : "then waits in the queue until you start it"
+        return "Saved to \(folder.lastPathComponent), \(next). Nothing leaves this Mac."
+    }
+
     public static func clock(_ seconds: TimeInterval) -> String {
         let total = max(0, Int(seconds.rounded()))
         let h = total / 3600, m = (total % 3600) / 60, s = total % 60

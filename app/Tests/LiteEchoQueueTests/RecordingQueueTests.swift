@@ -128,6 +128,14 @@ import LiteEchoShared
         #expect(QueueFormat.subtitle(for: job, duration: nil, finishedIn: nil).hasSuffix("waiting"))
     }
 
+    @Test func recordingHintFollowsTheSettings() {
+        let folder = URL(fileURLWithPath: "/Users/me/Documents/Meetings", isDirectory: true)
+        #expect(QueueFormat.recordingHint(folder: folder, after: .transcribe)
+                == "Saved to Meetings, then transcribed when you stop. Nothing leaves this Mac.")
+        #expect(QueueFormat.recordingHint(folder: folder, after: .wait)
+                == "Saved to Meetings, then waits in the queue until you start it. Nothing leaves this Mac.")
+    }
+
     @Test func waveColoursRollLeftToRight() {
         // Bar 0 changes first; each bar follows one step later.
         #expect(WaveColors.index(bar: 0, tick: 0) == 0)
