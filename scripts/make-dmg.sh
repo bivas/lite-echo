@@ -110,11 +110,36 @@ OSA
 fi
 
 sync
-hdiutil detach -quiet "$MNT" || { sleep 3; hdiutil detach -quiet -force "$MNT"; }
+
+# Finder or Spotlight can keep the volume busy for a while after the layout step (seen on CI
+# runners), so detach with retries and print hdiutil's errors instead of hiding them. The last
+# tries force the detach.
+detached=0
+for attempt in 1 2 3 4 5 6; do
+    if (( attempt >= 5 )); then force=-force; else force=; fi
+    if hdiutil detach ${force:+"$force"} "$MNT" >/dev/null; then
+        detached=1
+        break
+    fi
+    echo "warning: detach attempt $attempt of $MNT failed; retrying" >&2
+    sleep $(( attempt * 2 ))
+done
+(( detached )) || { echo "could not detach $MNT" >&2; exit 1; }
 MNT=""
 
 # ULFO (LZFSE) is smaller and faster than UDZO but needs macOS 10.11+; fine for macOS 14+.
-hdiutil convert -quiet "$RW" -format ULFO -o "$DMG"
+# The image can stay briefly in use right after a detach, so retry the convert too.
+converted=0
+for attempt in 1 2 3; do
+    rm -f "$DMG"
+    if hdiutil convert -quiet "$RW" -format ULFO -o "$DMG"; then
+        converted=1
+        break
+    fi
+    echo "warning: convert attempt $attempt failed; retrying" >&2
+    sleep $(( attempt * 3 ))
+done
+(( converted )) || { echo "could not convert $RW to $DMG" >&2; exit 1; }
 rm -f "$RW"
 
 echo "==> Zip of the app"
